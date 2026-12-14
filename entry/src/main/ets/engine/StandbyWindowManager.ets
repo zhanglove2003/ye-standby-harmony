@@ -1,18 +1,27 @@
 import { window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from './ThemeStore';
+
+const DOMAIN = 0x0001;
+const TAG = 'StandbyWindowManager';
 
 /**
  * Owns the standby window: immersive landscape, keep-screen-on, window brightness,
  * charging broadcast listening and restoring system defaults on exit.
  */
 export class StandbyWindowManager {
+  private static readonly UNPLUG_EXIT_MS: number = 10000;
   private win: window.Window | null = null;
+  private context: common.UIAbilityContext | null = null;
   private store: ThemeStore = ThemeStore.get();
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
+  private unplugTimer: number = -1;
 
   async attach(context: common.UIAbilityContext): Promise<void> {
+    hilog.info(DOMAIN, TAG, 'attach: entering fullscreen landscape keep-on');
+    this.context = context;
     this.win = await window.getLastWindow(context);
     await this.win.setWindowKeepScreenOn(true);
     await this.win.setWindowLayoutFullScreen(true);
@@ -51,12 +60,57 @@ export class StandbyWindowManager {
         if (err) {
           return;
         }
-        this.store.isCharging = data.event === commonEventManager.Support.COMMON_EVENT_CHARGING;
+        this.handleChargingChange(data.event === commonEventManager.Support.COMMON_EVENT_CHARGING);
       });
+  }
+
+  /**
+   * Single entry for real charging broadcasts and Debug-panel simulation.
+   * Plugging in cancels the unplug countdown; unplugging for 10s exits standby
+   * (cancels keep-screen-on and restores system brightness).
+   */
+  handleChargingChange(charging: boolean): void {
+    this.store.isCharging = charging;
+    if (charging) {
+      this.cancelUnplugTimer();
+      this.restoreStandbyWindow();
+      return;
+    }
+    if (this.unplugTimer < 0) {
+      this.unplugTimer = setTimeout(() => {
+        this.unplugTimer = -1;
+        this.exitStandbyOnUnplug();
+      }, StandbyWindowManager.UNPLUG_EXIT_MS);
+    }
+  }
+
+  private cancelUnplugTimer(): void {
+    if (this.unplugTimer >= 0) {
+      clearTimeout(this.unplugTimer);
+      this.unplugTimer = -1;
+    }
+  }
+
+  private async restoreStandbyWindow(): Promise<void> {
+    if (this.win === null) {
+      return;
+    }
+    await this.win.setWindowKeepScreenOn(true);
+    await this.applyBrightness();
+  }
+
+  private async exitStandbyOnUnplug(): Promise<void> {
+    hilog.info(DOMAIN, TAG, 'Unplugged for 10s: exiting standby and restoring system defaults');
+    await this.detach();
+    if (this.context !== null) {
+      this.context.terminateSelf();
+    }
   }
 
   /** Restore system defaults when leaving the standby stage / going background. */
   async detach(): Promise<void> {
+    hilog.info(DOMAIN, TAG, 'detach: restoring system defaults');
+    this.cancelUnplugTimer();
     if (this.subscriber !== null) {
       commonEventManager.unsubscribe(this.subscriber);
       this.subscriber = null;

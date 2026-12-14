@@ -16,6 +16,8 @@ export struct DebugSimulatorPanel {
   };
   @Event onBurnInTrigger: () => void = () => {
   };
+  @Event onChargingChange: (charging: boolean) => void = (charging: boolean) => {
+  };
 
   @Builder
   debugPanel() {
@@ -62,7 +64,7 @@ export struct DebugSimulatorPanel {
         Text('插电充电').fontSize(12).fontColor('#FFE7EAF1')
         Blank()
         Toggle({ type: ToggleType.Switch, isOn: this.store.isCharging }).onChange((isOn: boolean) => {
-          this.store.isCharging = isOn;
+          this.onChargingChange(isOn);
         })
       }.width('100%')
 

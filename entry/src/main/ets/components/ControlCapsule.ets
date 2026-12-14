@@ -10,6 +10,8 @@ export struct ControlCapsule {
   @Param visible: boolean = false;
   @Event onOpenPreset: () => void = () => {
   };
+  @Event onOpenGuide: () => void = () => {
+  };
   @Event onBrightnessChange: () => void = () => {
   };
   @Event onActivity: () => void = () => {
@@ -88,6 +90,21 @@ export struct ControlCapsule {
           }
           this.onActivity();
           this.onOpenPreset();
+        })
+
+        Divider().vertical(true).height(20).color('#26FFFFFF')
+
+        // Setup guide
+        Row({ space: 6 }) {
+          Text('🧭').fontSize(16)
+          Text('引导').fontSize(12).fontColor('#FFE7EAF1')
+        }
+        .onClick(() => {
+          if (this.store.antiTouchLock) {
+            return;
+          }
+          this.onActivity();
+          this.onOpenGuide();
         })
       }
       .padding({ left: 18, right: 18, top: 10, bottom: 10 })

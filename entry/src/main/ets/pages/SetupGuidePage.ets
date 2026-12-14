@@ -68,6 +68,19 @@ struct SetupGuidePage {
       .layoutWeight(1)
       .width('100%')
       .scrollBar(BarState.Off)
+      Button('模拟插电预览')
+        .width('100%')
+        .height(46)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#FF0B1220')
+        .backgroundColor('#FF8FD3FF')
+        .borderRadius(23)
+        .onClick(() => {
+          this.store.isCharging = true;
+          this.store.persist();
+          router.back();
+        })
     }
     .width('100%')
     .height('100%')

@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from '../engine/ThemeStore';
 import { StandbyWindowManager } from '../engine/StandbyWindowManager';
 import { SensorDirector } from '../engine/SensorDirector';
@@ -59,20 +60,27 @@ struct StandbyStagePage {
   }
 
   onPageShow(): void {
+    hilog.info(0x0001, 'YeStage', 'onPageShow started=%{public}s', this.started ? '1' : '0');
     if (this.started) {
       return;
     }
     this.started = true;
     const ctx = getContext(this) as common.UIAbilityContext;
-    this.store.init(ctx).then(() => {
-      this.storeReady = true;
+    if (this.storeReady) {
       this.windowMgr.attach(ctx);
-    });
+    } else {
+      this.store.init(ctx).then(() => {
+        hilog.info(0x0001, 'YeStage', 'store init done, attaching window');
+        this.storeReady = true;
+        this.windowMgr.attach(ctx);
+      });
+    }
     this.sensorDirector.start();
     this.burnIn.start();
   }
 
   onPageHide(): void {
+    hilog.info(0x0001, 'YeStage', 'onPageHide');
     this.started = false;
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
@@ -116,6 +124,9 @@ struct StandbyStagePage {
   }
 
   private toggleCapsule(): void {
+    hilog.info(0x0001, 'YeStage', 'toggleCapsule lock=%{public}s ready=%{public}s privacy=%{public}s show=%{public}s',
+      this.store.antiTouchLock ? '1' : '0', this.storeReady ? '1' : '0',
+      this.store.privacyAccepted ? '1' : '0', this.store.showControlCapsule ? '1' : '0');
     if (this.store.antiTouchLock || !this.storeReady || !this.store.privacyAccepted) {
       return;
     }
@@ -367,6 +378,11 @@ struct StandbyStagePage {
             this.clearCapsuleTimer();
             this.presetOpen = true;
           },
+          onOpenGuide: () => {
+            this.store.showControlCapsule = false;
+            this.clearCapsuleTimer();
+            router.pushUrl({ url: 'pages/SetupGuidePage' });
+          },
           onBrightnessChange: () => {
             this.windowMgr.applyBrightness();
           },
@@ -392,6 +408,9 @@ struct StandbyStagePage {
         },
         onBurnInTrigger: () => {
           this.burnIn.triggerNow();
+        },
+        onChargingChange: (charging: boolean) => {
+          this.windowMgr.handleChargingChange(charging);
         }
       })
 
@@ -460,6 +479,7 @@ struct StandbyStagePage {
         }),
         TapGesture({ count: 1 }).onAction(() => {
           // single tap intentionally does nothing
+          hilog.info(0x0001, 'YeStage', 'single tap noop');
         })
       )
     )
