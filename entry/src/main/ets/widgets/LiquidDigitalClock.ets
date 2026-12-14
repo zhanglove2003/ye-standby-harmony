@@ -1,0 +1,27 @@
+/**
+ * Liquid digital clock: large tabular numerals with soft accent glow.
+ */
+@ComponentV2
+export struct LiquidDigitalClock {
+  @Param time: string = '00:00';
+  @Param nightRed: boolean = false;
+  @Param glowColor: string = '#4DA3FF';
+  @Param idleSleeping: boolean = false;
+  @Param compact: boolean = false;
+
+  build() {
+    Column({ space: 4 }) {
+      Text(this.time)
+        .fontSize(this.compact ? 68 : 148)
+        .fontWeight(FontWeight.Lighter)
+        .fontColor(this.nightRed ? '#E6FF2A2A' : '#F5FFFFFF')
+        .fontFeature('"tnum" 1')
+        .letterSpacing(2)
+        .textShadow(this.nightRed || this.idleSleeping
+          ? { radius: 0, color: '#00000000', offsetX: 0, offsetY: 0 }
+          : { radius: 26, color: this.glowColor + '80', offsetX: 0, offsetY: 0 })
+    }
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Center)
+  }
+}
