@@ -1,4 +1,5 @@
 import { curves } from '@kit.ArkUI';
+import { ColorTint } from '../engine/ColorTint';
 
 /**
  * Core Liquid Glass container: conditional ambient glow + high-transparency
@@ -30,7 +31,7 @@ export struct LiquidGlassCard {
           .radialGradient({
             center: ['50%', '50%'],
             radius: '55%',
-            colors: [[this.glowColor + '33', 0.0], ['#00000000', 1.0]]
+            colors: [[ColorTint.withAlpha(this.glowColor, '33'), 0.0], ['#00000000', 1.0]]
           })
           .blur(32)
       }

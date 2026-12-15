@@ -6,7 +6,9 @@ HarmonyOS Stage 模型 + ArkTS 状态管理 V2 打造的全屏沉浸式液态玻
 ## 开发文档
 
 - 任务总纲：[`docs/YE_STANDBY_MASTER_PLAN.md`](docs/YE_STANDBY_MASTER_PLAN.md)
-- 隐私政策：[`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md)
+- 隐私政策：[`docs/PRIVACY_POLICY.md`](docs/PRIVACY_POLICY.md)（GitHub Pages: https://zhanglove2003.github.io/ye-standby-harmony/PRIVACY_POLICY）
+- 审核备注：[`docs/REVIEW_NOTES.md`](docs/REVIEW_NOTES.md)
+- 宣传图：[`docs/promo/`](docs/promo/)
 
 ## 工程约束
 

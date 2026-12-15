@@ -1,4 +1,5 @@
 import { ThemeStore } from '../engine/ThemeStore';
+import { ColorTint } from '../engine/ColorTint';
 import { PresetDef, PresetRegistry } from '../widgets/PresetRegistry';
 
 /**
@@ -16,7 +17,7 @@ export struct PresetDrawer {
     this.store.presetId = p.id;
     this.store.nightRed = p.nightRed;
     this.store.accentGlowColor = p.glow;
-    this.store.accentGlowSoft = p.glow + '33';
+    this.store.accentGlowSoft = ColorTint.withAlpha(p.glow, '33');
     this.store.persist();
     this.onClose();
   }

@@ -473,15 +473,12 @@ struct StandbyStagePage {
       }
     })
     .gesture(
-      GestureGroup(GestureMode.Exclusive,
-        TapGesture({ count: 2 }).onAction(() => {
-          this.toggleCapsule();
-        }),
-        TapGesture({ count: 1 }).onAction(() => {
-          // single tap intentionally does nothing
-          hilog.info(0x0001, 'YeStage', 'single tap noop');
-        })
-      )
+      // Only a double tap is claimed here. A single-tap recognizer on the root
+      // would swallow every single tap before it reaches the control capsule,
+      // the debug panel or any other child onClick, so it is intentionally absent.
+      TapGesture({ count: 2 }).onAction(() => {
+        this.toggleCapsule();
+      })
     )
   }
 }

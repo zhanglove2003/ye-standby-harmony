@@ -21,8 +21,12 @@ jobs:
       - name: Ensure no signing materials are committed
         run: |
           set -e
-          if git ls-files | grep -E '\.(p12|cer|p7b|csr|jks|keystore)$|signingConfigs\.json$'; then
+          if git ls-files | grep -E '\.(p12|cer|p7b|csr|jks|keystore)$|signingConfigs\.json$|\.gesm9\.local$'; then
             echo "::error::Signing materials must never be committed."
+            exit 1
+          fi
+          if git grep -nE '(storePassword|keyPassword)[^,]*[0-9a-fA-F]{32,}' -- ':!docs' ':!.github'; then
+            echo "::error::Signing passwords must never be committed."
             exit 1
           fi
           echo "No signing materials tracked."

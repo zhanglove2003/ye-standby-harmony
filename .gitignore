@@ -21,3 +21,6 @@
 signingConfigs.json
 local.properties
 **/.preview
+
+# 本地签名构建配置（含口令，严禁提交）
+*.gesm9.local
