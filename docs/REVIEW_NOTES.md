@@ -24,7 +24,7 @@
 
 - 不申请任何敏感权限（无位置、无通讯录、无存储、无相机、无麦克风）。
 - 不联网、不收集、不上传任何用户数据；环境光 / 陀螺仪仅用于本地实时防烧屏与夜间红光切换，不落盘、不外传。
-- 隐私政策（GitHub Pages）：https://zhanglove2003.github.io/ye-standby-harmony/PRIVACY_POLICY
+- 隐私政策（GitHub Pages）：https://zhanglove2003.github.io/ye-standby-privacy/PRIVACY_POLICY.html
 - 隐私政策（仓库内）：`docs/PRIVACY_POLICY.md`
 
 ## 设备与适配
