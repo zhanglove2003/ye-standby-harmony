@@ -1,6 +1,6 @@
 import { window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
-import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
+import { batteryInfo, BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from './ThemeStore';
 
@@ -9,7 +9,7 @@ const TAG = 'StandbyWindowManager';
 
 /**
  * Owns the standby window: immersive landscape, keep-screen-on, window brightness,
- * charging broadcast listening and restoring system defaults on exit.
+ * real battery/charging broadcast listening and restoring system defaults on exit.
  */
 export class StandbyWindowManager {
   private static readonly UNPLUG_EXIT_MS: number = 10000;
@@ -28,7 +28,9 @@ export class StandbyWindowManager {
     await this.win.setWindowSystemBarEnable([]);
     await this.win.setPreferredOrientation(window.Orientation.AUTO_ROTATION_LANDSCAPE);
     await this.applyBrightness();
-    await this.subscribeCharging();
+    // Seed real battery/charging state without triggering the unplug-exit timer.
+    this.syncBattery(false);
+    await this.subscribeBatteryAndCharging();
   }
 
   async applyBrightness(): Promise<void> {
@@ -46,11 +48,12 @@ export class StandbyWindowManager {
     await this.win.setWindowKeepScreenOn(on);
   }
 
-  private async subscribeCharging(): Promise<void> {
+  private async subscribeBatteryAndCharging(): Promise<void> {
     if (this.subscriber !== null) {
       return;
     }
     const events: string[] = [
+      commonEventManager.Support.COMMON_EVENT_BATTERY_CHANGED,
       commonEventManager.Support.COMMON_EVENT_CHARGING,
       commonEventManager.Support.COMMON_EVENT_DISCHARGING
     ];
@@ -58,10 +61,31 @@ export class StandbyWindowManager {
     commonEventManager.subscribe(this.subscriber,
       (err: BusinessError, data: commonEventManager.CommonEventData) => {
         if (err) {
+          hilog.warn(DOMAIN, TAG, 'battery event error: %{public}s', JSON.stringify(err));
           return;
         }
-        this.handleChargingChange(data.event === commonEventManager.Support.COMMON_EVENT_CHARGING);
+        this.syncBattery(true);
       });
+  }
+
+  /**
+   * Read the real battery level and charging state from the system.
+   * applySideEffects=false seeds the initial state; true reacts to live events
+   * (plugging cancels the unplug countdown, unplugging starts it).
+   */
+  private syncBattery(applySideEffects: boolean): void {
+    const soc: number = batteryInfo.batterySOC;
+    if (soc >= 0 && soc <= 100) {
+      this.store.batteryLevel = soc;
+    }
+    const status: batteryInfo.BatteryChargeState = batteryInfo.chargingStatus;
+    const charging: boolean = status === batteryInfo.BatteryChargeState.ENABLE ||
+      status === batteryInfo.BatteryChargeState.FULL;
+    if (applySideEffects && charging !== this.store.isCharging) {
+      this.handleChargingChange(charging);
+    } else {
+      this.store.isCharging = charging;
+    }
   }
 
   /**

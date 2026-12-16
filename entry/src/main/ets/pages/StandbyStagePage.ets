@@ -38,9 +38,9 @@ struct StandbyStagePage {
   @Local hhmmText: string = '00:00';
   @Local dateText: string = '';
   @Local presetOpen: boolean = false;
-  @Local storeReady: boolean = false;
   private clockTimer: number = -1;
   private capsuleTimer: number = -1;
+  private deferTimer: number = -1;
   private started: boolean = false;
   private touchStartX: number = 0;
   private touchStartY: number = 0;
@@ -66,22 +66,25 @@ struct StandbyStagePage {
     }
     this.started = true;
     const ctx = getContext(this) as common.UIAbilityContext;
-    if (this.storeReady) {
-      this.windowMgr.attach(ctx);
-    } else {
-      this.store.init(ctx).then(() => {
-        hilog.info(0x0001, 'YeStage', 'store init done, attaching window');
-        this.storeReady = true;
-        this.windowMgr.attach(ctx);
-      });
-    }
-    this.sensorDirector.start();
-    this.burnIn.start();
+    this.windowMgr.attach(ctx);
+    // Sensors and burn-in shift are not needed for the first frame; start them
+    // after startup settles so they do not compete with initial rendering.
+    this.deferTimer = setTimeout(() => {
+      this.deferTimer = -1;
+      if (this.started) {
+        this.sensorDirector.start();
+        this.burnIn.start();
+      }
+    }, 300);
   }
 
   onPageHide(): void {
     hilog.info(0x0001, 'YeStage', 'onPageHide');
     this.started = false;
+    if (this.deferTimer !== -1) {
+      clearTimeout(this.deferTimer);
+      this.deferTimer = -1;
+    }
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
@@ -92,6 +95,10 @@ struct StandbyStagePage {
     if (this.clockTimer !== -1) {
       clearInterval(this.clockTimer);
       this.clockTimer = -1;
+    }
+    if (this.deferTimer !== -1) {
+      clearTimeout(this.deferTimer);
+      this.deferTimer = -1;
     }
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
@@ -124,10 +131,10 @@ struct StandbyStagePage {
   }
 
   private toggleCapsule(): void {
-    hilog.info(0x0001, 'YeStage', 'toggleCapsule lock=%{public}s ready=%{public}s privacy=%{public}s show=%{public}s',
-      this.store.antiTouchLock ? '1' : '0', this.storeReady ? '1' : '0',
+    hilog.info(0x0001, 'YeStage', 'toggleCapsule lock=%{public}s privacy=%{public}s show=%{public}s',
+      this.store.antiTouchLock ? '1' : '0',
       this.store.privacyAccepted ? '1' : '0', this.store.showControlCapsule ? '1' : '0');
-    if (this.store.antiTouchLock || !this.storeReady || !this.store.privacyAccepted) {
+    if (this.store.antiTouchLock || !this.store.privacyAccepted) {
       return;
     }
     if (this.store.showControlCapsule) {
@@ -151,7 +158,7 @@ struct StandbyStagePage {
   }
 
   private onStageTouchUp(): void {
-    if (!this.storeReady || !this.store.privacyAccepted) {
+    if (!this.store.privacyAccepted) {
       return;
     }
     if (this.store.antiTouchLock || this.store.showControlCapsule || this.store.debugPanelVisible || this.presetOpen) {
@@ -435,7 +442,7 @@ struct StandbyStagePage {
       }
 
       // First-launch privacy dialog
-      if (this.storeReady && !this.store.privacyAccepted) {
+      if (!this.store.privacyAccepted) {
         Column() {
           PrivacyDialog({
             visible: true,

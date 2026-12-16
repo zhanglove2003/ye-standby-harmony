@@ -24,3 +24,4 @@ local.properties
 
 # 本地签名构建配置（含口令，严禁提交）
 *.gesm9.local
+build-profile.json5.local

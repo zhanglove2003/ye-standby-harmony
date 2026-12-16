@@ -54,27 +54,36 @@ export class ThemeStore {
   @Trace burnInOffsetX: number = 0;
   @Trace burnInOffsetY: number = 0;
 
-  // ----- Debug music simulation -----
-  @Trace simulatedAlbum: number = -1;
+  // ----- Debug glow palette -----
+  @Trace glowPalette: number = -1;
 
   // ----- Deep link entry -----
   @Trace deepLinkOpened: boolean = false;
 
   async init(context: common.Context): Promise<void> {
     this.pref = await preferences.getPreferences(context, { name: 'ye_settings' });
-    this.presetId = (await this.pref.get('presetId', 'liquid_air')) as string;
-    this.nightRed = (await this.pref.get('nightRed', false)) as boolean;
-    this.windowBrightness = (await this.pref.get('windowBrightness', 1.0)) as number;
-    this.guardEnabled = (await this.pref.get('guardEnabled', true)) as boolean;
-    this.antiTouchLock = (await this.pref.get('antiTouchLock', false)) as boolean;
-    this.privacyAccepted = (await this.pref.get('privacyAccepted', false)) as boolean;
-    this.slotClockIndex = (await this.pref.get('slotClockIndex', 0)) as number;
-    this.slotRightIndex = (await this.pref.get('slotRightIndex', 0)) as number;
+    // Fire all reads first so the preference IO overlaps, then apply.
+    const pPreset = this.pref.get('presetId', 'liquid_air');
+    const pNight = this.pref.get('nightRed', false);
+    const pBrightness = this.pref.get('windowBrightness', 1.0);
+    const pGuard = this.pref.get('guardEnabled', true);
+    const pLock = this.pref.get('antiTouchLock', false);
+    const pPrivacy = this.pref.get('privacyAccepted', false);
+    const pClock = this.pref.get('slotClockIndex', 0);
+    const pRight = this.pref.get('slotRightIndex', 0);
+    this.presetId = (await pPreset) as string;
+    this.nightRed = (await pNight) as boolean;
+    this.windowBrightness = (await pBrightness) as number;
+    this.guardEnabled = (await pGuard) as boolean;
+    this.antiTouchLock = (await pLock) as boolean;
+    this.privacyAccepted = (await pPrivacy) as boolean;
+    this.slotClockIndex = (await pClock) as number;
+    this.slotRightIndex = (await pRight) as number;
   }
 
-  /** Debug mock album selection; also lifts the cover's dominant color into the theme. */
-  setSimulatedAlbum(index: number): void {
-    this.simulatedAlbum = index;
+  /** Debug glow palette selection; tints the ambient glow color. */
+  setGlowPalette(index: number): void {
+    this.glowPalette = index;
     if (index === 0) {
       this.accentGlowColor = '#4DA3FF';
     } else if (index === 1) {
