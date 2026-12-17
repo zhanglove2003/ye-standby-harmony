@@ -36,7 +36,7 @@ export struct PrivacyDialog {
         Column({ space: 6 }) {
           this.bullet('不申请相机、麦克风、定位、通讯录等敏感权限')
           this.bullet('仅使用环境光与陀螺仪传感器，本地实时处理，不落盘')
-          this.bullet('音乐封面光晕仅在系统授权后本地读取，无权限时自动降级')
+          this.bullet('氛围流光为本地装饰动画，不读取播放信息')
           this.bullet('所有偏好设置仅保存在本机')
         }
         .width('100%')

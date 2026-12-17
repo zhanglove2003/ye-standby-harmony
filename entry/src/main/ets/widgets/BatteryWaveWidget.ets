@@ -19,7 +19,7 @@ export struct BatteryWaveWidget {
 
   aboutToAppear(): void {
     this.timer = setInterval(() => {
-      if (this.store.idleSleeping) {
+      if (!this.store.privacyAccepted || this.store.idleSleeping) {
         return;
       }
       this.phase = (this.phase + 0.05) % 1;
@@ -63,7 +63,10 @@ export struct BatteryWaveWidget {
     }
     this.ctx.clearRect(0, 0, w, h);
     const night: boolean = this.store.nightRed;
-    const level: number = Math.max(4, Math.min(100, this.store.batteryLevel)) / 100;
+    if (this.store.batteryLevel < 0) {
+      return;
+    }
+    const level: number = this.store.batteryLevel / 100;
     const shellX: number = 8;
     const shellY: number = 22;
     const shellW: number = 64;
@@ -133,12 +136,12 @@ export struct BatteryWaveWidget {
         })
 
       Column({ space: 6 }) {
-        Text(Math.round(this.store.batteryLevel) + '%')
+        Text(this.store.batteryLevel < 0 ? '--%' : this.store.batteryLevel + '%')
           .fontSize(this.compact ? 34 : 48)
           .fontWeight(FontWeight.Lighter)
           .fontColor(this.store.nightRed ? '#E6FF2A2A' : '#F5FFFFFF')
           .fontFeature('"tnum" 1')
-        Text(this.store.isCharging ? '⚡ 充电中 · 液面波动' : '电池供电')
+        Text(this.store.chargeLabel)
           .fontSize(12)
           .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
       }

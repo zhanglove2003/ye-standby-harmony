@@ -52,7 +52,7 @@ struct SetupGuidePage {
           this.step('1', '横屏放置，插电即待机',
             '把手机横放并接通电源，待机台钟自动进入常亮横屏；拔掉电源 10 秒后自动退场并恢复系统设置。')
           this.step('2', '手势操作',
-            '单击无响应防误触；左右滑动在「双联组件 ↔ 巨幕时钟」间切换；上下滑动切换右侧组件（时钟 / 电量波浪 / 音乐光晕 / 番茄钟）。')
+            '单击无响应防误触；左右滑动在「双联组件 ↔ 巨幕时钟」间切换；上下滑动切换右侧组件（时钟 / 电量波浪 / 氛围流光 / 番茄钟）。')
           this.step('3', '双击唤出控制胶囊',
             '双击屏幕唤出控制胶囊，5 秒无操作自动淡出；可开关红光、调亮度、换装，或开启防误触锁（长按锁头 1.5 秒解锁）。')
           this.step('4', '五套预设一键换装',
@@ -68,7 +68,7 @@ struct SetupGuidePage {
       .layoutWeight(1)
       .width('100%')
       .scrollBar(BarState.Off)
-      Button('模拟插电预览')
+      Button('返回待机台')
         .width('100%')
         .height(46)
         .fontSize(15)
@@ -77,8 +77,6 @@ struct SetupGuidePage {
         .backgroundColor('#FF8FD3FF')
         .borderRadius(23)
         .onClick(() => {
-          this.store.isCharging = true;
-          this.store.persist();
           router.back();
         })
     }

@@ -37,11 +37,14 @@ export class ThemeStore {
   @Trace ambientLux: number = 50;
   @Trace gyroAngle: number = 120;
   @Trace gyroSway: boolean = false;
-  @Trace batteryLevel: number = 82;
-  @Trace isCharging: boolean = true;
+  @Trace batteryLevel: number = -1;
+  @Trace chargeLabel: string = '状态未知';
+  @Trace isCharging: boolean = false;
 
   // ----- Stage layout -----
   @Trace giantClock: boolean = false;
+  @Trace clockTime: string = '--:--';
+  @Trace clockDate: string = '';
   @Trace slotClockIndex: number = 0;
   @Trace slotRightIndex: number = 0;
 
@@ -62,23 +65,15 @@ export class ThemeStore {
 
   async init(context: common.Context): Promise<void> {
     this.pref = await preferences.getPreferences(context, { name: 'ye_settings' });
-    // Fire all reads first so the preference IO overlaps, then apply.
-    const pPreset = this.pref.get('presetId', 'liquid_air');
-    const pNight = this.pref.get('nightRed', false);
-    const pBrightness = this.pref.get('windowBrightness', 1.0);
-    const pGuard = this.pref.get('guardEnabled', true);
-    const pLock = this.pref.get('antiTouchLock', false);
-    const pPrivacy = this.pref.get('privacyAccepted', false);
-    const pClock = this.pref.get('slotClockIndex', 0);
-    const pRight = this.pref.get('slotRightIndex', 0);
-    this.presetId = (await pPreset) as string;
-    this.nightRed = (await pNight) as boolean;
-    this.windowBrightness = (await pBrightness) as number;
-    this.guardEnabled = (await pGuard) as boolean;
-    this.antiTouchLock = (await pLock) as boolean;
-    this.privacyAccepted = (await pPrivacy) as boolean;
-    this.slotClockIndex = (await pClock) as number;
-    this.slotRightIndex = (await pRight) as number;
+    const settings = await this.pref.getAll() as Record<string, preferences.ValueType>;
+    this.presetId = (settings['presetId'] ?? 'liquid_air') as string;
+    this.nightRed = (settings['nightRed'] ?? false) as boolean;
+    this.windowBrightness = (settings['windowBrightness'] ?? 1.0) as number;
+    this.guardEnabled = (settings['guardEnabled'] ?? true) as boolean;
+    this.antiTouchLock = (settings['antiTouchLock'] ?? false) as boolean;
+    this.privacyAccepted = (settings['privacyAccepted'] ?? false) as boolean;
+    this.slotClockIndex = (settings['slotClockIndex'] ?? 0) as number;
+    this.slotRightIndex = (settings['slotRightIndex'] ?? 0) as number;
   }
 
   /** Debug glow palette selection; tints the ambient glow color. */

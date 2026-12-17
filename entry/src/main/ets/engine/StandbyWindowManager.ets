@@ -18,19 +18,17 @@ export class StandbyWindowManager {
   private store: ThemeStore = ThemeStore.get();
   private subscriber: commonEventManager.CommonEventSubscriber | null = null;
   private unplugTimer: number = -1;
+  private batteryGeneration: number = 0;
 
   async attach(context: common.UIAbilityContext): Promise<void> {
     hilog.info(DOMAIN, TAG, 'attach: entering fullscreen landscape keep-on');
     this.context = context;
+    this.syncBattery(false);
+    this.subscribeBatteryAndCharging();
     this.win = await window.getLastWindow(context);
     await this.win.setWindowKeepScreenOn(true);
-    await this.win.setWindowLayoutFullScreen(true);
     await this.win.setWindowSystemBarEnable([]);
-    await this.win.setPreferredOrientation(window.Orientation.AUTO_ROTATION_LANDSCAPE);
     await this.applyBrightness();
-    // Seed real battery/charging state without triggering the unplug-exit timer.
-    this.syncBattery(false);
-    await this.subscribeBatteryAndCharging();
   }
 
   async applyBrightness(): Promise<void> {
@@ -57,15 +55,24 @@ export class StandbyWindowManager {
       commonEventManager.Support.COMMON_EVENT_CHARGING,
       commonEventManager.Support.COMMON_EVENT_DISCHARGING
     ];
-    this.subscriber = await commonEventManager.createSubscriber({ events: events });
-    commonEventManager.subscribe(this.subscriber,
+    const generation = this.batteryGeneration;
+    const subscriber = await commonEventManager.createSubscriber({ events: events });
+    if (generation !== this.batteryGeneration) {
+      return;
+    }
+    this.subscriber = subscriber;
+    commonEventManager.subscribe(subscriber,
       (err: BusinessError, data: commonEventManager.CommonEventData) => {
+        if (generation !== this.batteryGeneration) {
+          return;
+        }
         if (err) {
           hilog.warn(DOMAIN, TAG, 'battery event error: %{public}s', JSON.stringify(err));
           return;
         }
         this.syncBattery(true);
       });
+    this.syncBattery(true);
   }
 
   /**
@@ -75,10 +82,14 @@ export class StandbyWindowManager {
    */
   private syncBattery(applySideEffects: boolean): void {
     const soc: number = batteryInfo.batterySOC;
-    if (soc >= 0 && soc <= 100) {
-      this.store.batteryLevel = soc;
-    }
+    this.store.batteryLevel = soc >= 0 && soc <= 100 ? soc : -1;
     const status: batteryInfo.BatteryChargeState = batteryInfo.chargingStatus;
+    if (status === batteryInfo.BatteryChargeState.NONE) {
+      this.store.chargeLabel = '状态未知';
+      this.cancelUnplugTimer();
+      this.store.isCharging = false;
+      return;
+    }
     const charging: boolean = status === batteryInfo.BatteryChargeState.ENABLE ||
       status === batteryInfo.BatteryChargeState.FULL;
     if (applySideEffects && charging !== this.store.isCharging) {
@@ -86,6 +97,8 @@ export class StandbyWindowManager {
     } else {
       this.store.isCharging = charging;
     }
+    this.store.chargeLabel = status === batteryInfo.BatteryChargeState.FULL ? '已充满' :
+      (charging ? '充电中' : '未充电');
   }
 
   /**
@@ -95,6 +108,7 @@ export class StandbyWindowManager {
    */
   handleChargingChange(charging: boolean): void {
     this.store.isCharging = charging;
+    this.store.chargeLabel = charging ? '充电中' : '未充电';
     if (charging) {
       this.cancelUnplugTimer();
       this.restoreStandbyWindow();
@@ -133,6 +147,7 @@ export class StandbyWindowManager {
 
   /** Restore system defaults when leaving the standby stage / going background. */
   async detach(): Promise<void> {
+    this.batteryGeneration++;
     hilog.info(DOMAIN, TAG, 'detach: restoring system defaults');
     this.cancelUnplugTimer();
     if (this.subscriber !== null) {
@@ -144,7 +159,6 @@ export class StandbyWindowManager {
     }
     await this.win.setWindowKeepScreenOn(false);
     await this.win.setWindowBrightness(-1);
-    await this.win.setPreferredOrientation(window.Orientation.UNSPECIFIED);
     await this.win.setWindowSystemBarEnable(['status', 'navigation']);
   }
 }

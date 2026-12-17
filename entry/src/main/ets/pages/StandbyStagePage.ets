@@ -1,5 +1,5 @@
 import { common } from '@kit.AbilityKit';
-import { router } from '@kit.ArkUI';
+import { FrameCallback, router } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from '../engine/ThemeStore';
 import { StandbyWindowManager } from '../engine/StandbyWindowManager';
@@ -27,6 +27,19 @@ const CAPSULE_HIDE_MS = 5000;
 const SWIPE_THRESHOLD = 50;
 const WIDGET_SLOT_COUNT = 4;
 
+class StageRendered extends FrameCallback {
+  private readonly ready: () => void;
+
+  constructor(ready: () => void) {
+    super();
+    this.ready = ready;
+  }
+
+  onIdle(timeLeftInNano: number): void {
+    this.ready();
+  }
+}
+
 @Entry
 @ComponentV2
 struct StandbyStagePage {
@@ -34,13 +47,11 @@ struct StandbyStagePage {
   private windowMgr: StandbyWindowManager = new StandbyWindowManager();
   private sensorDirector: SensorDirector = new SensorDirector();
   private burnIn: AntiBurnInEngine = new AntiBurnInEngine();
-  @Local timeText: string = '00:00:00';
-  @Local hhmmText: string = '00:00';
-  @Local dateText: string = '';
   @Local presetOpen: boolean = false;
   private clockTimer: number = -1;
   private capsuleTimer: number = -1;
-  private deferTimer: number = -1;
+  private foregroundGeneration: number = 0;
+  private drawnReported: boolean = false;
   private started: boolean = false;
   private touchStartX: number = 0;
   private touchStartY: number = 0;
@@ -54,37 +65,46 @@ struct StandbyStagePage {
       this.store.persist();
     };
     this.tick();
-    this.clockTimer = setInterval(() => {
-      this.tick();
-    }, 1000);
   }
 
   onPageShow(): void {
+    this.tick();
     hilog.info(0x0001, 'YeStage', 'onPageShow started=%{public}s', this.started ? '1' : '0');
     if (this.started) {
       return;
     }
     this.started = true;
+    this.scheduleClock();
     const ctx = getContext(this) as common.UIAbilityContext;
-    this.windowMgr.attach(ctx);
-    // Sensors and burn-in shift are not needed for the first frame; start them
-    // after startup settles so they do not compete with initial rendering.
-    this.deferTimer = setTimeout(() => {
-      this.deferTimer = -1;
-      if (this.started) {
-        this.sensorDirector.start();
-        this.burnIn.start();
+    const generation = ++this.foregroundGeneration;
+    this.windowMgr.attach(ctx).then(() => {
+      if (!this.started || generation !== this.foregroundGeneration) {
+        return;
       }
-    }, 300);
+      this.getUIContext().postFrameCallback(new StageRendered(() => {
+        if (!this.started || generation !== this.foregroundGeneration) {
+          return;
+        }
+        if (!this.drawnReported) {
+          this.drawnReported = true;
+          ctx.reportDrawnCompleted((err) => {
+            if (err && err.code !== 0) {
+              hilog.error(0x0001, 'YeStage', 'Draw completion failed: %{public}s', err.message);
+            }
+          });
+        }
+        if (this.store.privacyAccepted) {
+          this.sensorDirector.start();
+        }
+        this.burnIn.start();
+      }));
+    });
   }
 
   onPageHide(): void {
     hilog.info(0x0001, 'YeStage', 'onPageHide');
     this.started = false;
-    if (this.deferTimer !== -1) {
-      clearTimeout(this.deferTimer);
-      this.deferTimer = -1;
-    }
+    this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
@@ -92,24 +112,31 @@ struct StandbyStagePage {
   }
 
   aboutToDisappear(): void {
-    if (this.clockTimer !== -1) {
-      clearInterval(this.clockTimer);
-      this.clockTimer = -1;
-    }
-    if (this.deferTimer !== -1) {
-      clearTimeout(this.deferTimer);
-      this.deferTimer = -1;
-    }
+    this.started = false;
+    this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
   }
 
+  private stopClock(): void {
+    if (this.clockTimer !== -1) {
+      clearTimeout(this.clockTimer);
+      this.clockTimer = -1;
+    }
+  }
+
+  private scheduleClock(): void {
+    this.clockTimer = setTimeout(() => {
+      this.tick();
+      this.scheduleClock();
+    }, 1000 - Date.now() % 1000);
+  }
+
   private tick(): void {
     const now = new Date();
-    this.timeText = pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ':' + pad2(now.getSeconds());
-    this.hhmmText = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
-    this.dateText = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+    this.store.clockTime = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    this.store.clockDate = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
   }
 
   private clearCapsuleTimer(): void {
@@ -147,6 +174,9 @@ struct StandbyStagePage {
   }
 
   private onStageTouchDown(x: number, y: number): void {
+    if (!this.store.privacyAccepted) {
+      return;
+    }
     this.touchStartX = x;
     this.touchStartY = y;
     this.touchLastX = x;
@@ -184,7 +214,7 @@ struct StandbyStagePage {
   @Builder
   statusBar() {
     Row({ space: 10 }) {
-      Text(this.store.isCharging ? '⚡ ' + Math.round(this.store.batteryLevel) + '%' : '🔋 ' + Math.round(this.store.batteryLevel) + '%')
+      Text(this.store.chargeLabel + ' ' + (this.store.batteryLevel < 0 ? '--%' : this.store.batteryLevel + '%'))
         .fontSize(12)
         .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
         .fontFeature('"tnum" 1')
@@ -201,21 +231,18 @@ struct StandbyStagePage {
   clockView(compact: boolean) {
     if (PresetRegistry.get(this.store.presetId).clockStyle === 'flip') {
       FlipRetroClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         compact: compact
       })
     } else if (PresetRegistry.get(this.store.presetId).clockStyle === 'oled') {
       MinimalOledClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         compact: compact
       })
     } else {
       LiquidDigitalClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         idleSleeping: this.store.idleSleeping,
@@ -262,7 +289,7 @@ struct StandbyStagePage {
         }) {
           Column({ space: 6 }) {
             this.clockView(true)
-            Text(this.dateText)
+            Text(this.store.clockDate)
               .fontSize(14)
               .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
               .fontFeature('"tnum" 1')
@@ -323,7 +350,7 @@ struct StandbyStagePage {
   giantStage() {
     Column({ space: 10 }) {
       this.clockView(false)
-      Text(this.dateText)
+      Text(this.store.clockDate)
         .fontSize(16)
         .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
         .fontFeature('"tnum" 1')
@@ -448,6 +475,7 @@ struct StandbyStagePage {
             visible: true,
             onAccept: () => {
               this.store.privacyAccepted = true;
+              this.sensorDirector.start();
               this.store.persist();
             },
             onGuide: () => {

@@ -19,7 +19,7 @@ export struct MusicGlowWidget {
 
   aboutToAppear(): void {
     this.timer = setInterval(() => {
-      if (this.store.idleSleeping) {
+      if (!this.store.privacyAccepted || this.store.idleSleeping) {
         return;
       }
       this.pulse = (this.pulse + 0.07) % (Math.PI * 2);
@@ -111,11 +111,11 @@ export struct MusicGlowWidget {
           this.draw();
         })
       Column({ space: 4 }) {
-        Text('音乐流光')
+        Text('氛围流光')
           .fontSize(15)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.store.nightRed ? '#E6FF2A2A' : '#F5FFFFFF')
-        Text('氛围动效 · 随光晕配色流动')
+        Text('装饰动效 · 随主题变色')
           .fontSize(11)
           .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
       }

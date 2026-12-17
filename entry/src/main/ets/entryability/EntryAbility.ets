@@ -32,12 +32,8 @@ export default class EntryAbility extends UIAbility {
 
   async onWindowStageCreate(windowStage: window.WindowStage): Promise<void> {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
-    // Apply fullscreen layout and hide system bars before content loads, so the
-    // first frame is already the final layout and does not reflow afterwards.
     const mainWindow: window.Window = windowStage.getMainWindowSync();
-    await mainWindow.setWindowLayoutFullScreen(true);
-    await mainWindow.setWindowSystemBarEnable([]);
-    await this.storeInit;
+    await Promise.all([mainWindow.setWindowLayoutFullScreen(true), this.storeInit]);
     windowStage.loadContent('pages/StandbyStagePage', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', JSON.stringify(err));
