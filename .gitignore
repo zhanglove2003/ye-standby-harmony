@@ -24,3 +24,7 @@ local.properties
 
 # 本地签名构建配置（含口令，严禁提交）
 *.gesm9.local
+build-profile.json5.local
+
+# 华为上架审核附件日志（含大体积录像与日志包）
+审核日志/

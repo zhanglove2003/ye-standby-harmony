@@ -29,6 +29,7 @@ export class ThemeStore {
   @Trace guardEnabled: boolean = true;
   @Trace antiTouchLock: boolean = false;
   @Trace idleSleeping: boolean = false;
+  @Trace ambientAnimReady: boolean = false;
   @Trace privacyAccepted: boolean = false;
   @Trace showControlCapsule: boolean = false;
   @Trace debugPanelVisible: boolean = false;
@@ -37,11 +38,14 @@ export class ThemeStore {
   @Trace ambientLux: number = 50;
   @Trace gyroAngle: number = 120;
   @Trace gyroSway: boolean = false;
-  @Trace batteryLevel: number = 82;
-  @Trace isCharging: boolean = true;
+  @Trace batteryLevel: number = -1;
+  @Trace chargeLabel: string = '状态未知';
+  @Trace isCharging: boolean = false;
 
   // ----- Stage layout -----
   @Trace giantClock: boolean = false;
+  @Trace clockTime: string = '--:--';
+  @Trace clockDate: string = '';
   @Trace slotClockIndex: number = 0;
   @Trace slotRightIndex: number = 0;
 
@@ -54,27 +58,28 @@ export class ThemeStore {
   @Trace burnInOffsetX: number = 0;
   @Trace burnInOffsetY: number = 0;
 
-  // ----- Debug music simulation -----
-  @Trace simulatedAlbum: number = -1;
+  // ----- Debug glow palette -----
+  @Trace glowPalette: number = -1;
 
   // ----- Deep link entry -----
   @Trace deepLinkOpened: boolean = false;
 
   async init(context: common.Context): Promise<void> {
     this.pref = await preferences.getPreferences(context, { name: 'ye_settings' });
-    this.presetId = (await this.pref.get('presetId', 'liquid_air')) as string;
-    this.nightRed = (await this.pref.get('nightRed', false)) as boolean;
-    this.windowBrightness = (await this.pref.get('windowBrightness', 1.0)) as number;
-    this.guardEnabled = (await this.pref.get('guardEnabled', true)) as boolean;
-    this.antiTouchLock = (await this.pref.get('antiTouchLock', false)) as boolean;
-    this.privacyAccepted = (await this.pref.get('privacyAccepted', false)) as boolean;
-    this.slotClockIndex = (await this.pref.get('slotClockIndex', 0)) as number;
-    this.slotRightIndex = (await this.pref.get('slotRightIndex', 0)) as number;
+    const settings = await this.pref.getAll() as Record<string, preferences.ValueType>;
+    this.presetId = (settings['presetId'] ?? 'liquid_air') as string;
+    this.nightRed = (settings['nightRed'] ?? false) as boolean;
+    this.windowBrightness = (settings['windowBrightness'] ?? 1.0) as number;
+    this.guardEnabled = (settings['guardEnabled'] ?? true) as boolean;
+    this.antiTouchLock = (settings['antiTouchLock'] ?? false) as boolean;
+    this.privacyAccepted = (settings['privacyAccepted'] ?? false) as boolean;
+    this.slotClockIndex = (settings['slotClockIndex'] ?? 0) as number;
+    this.slotRightIndex = (settings['slotRightIndex'] ?? 0) as number;
   }
 
-  /** Debug mock album selection; also lifts the cover's dominant color into the theme. */
-  setSimulatedAlbum(index: number): void {
-    this.simulatedAlbum = index;
+  /** Debug glow palette selection; tints the ambient glow color. */
+  setGlowPalette(index: number): void {
+    this.glowPalette = index;
     if (index === 0) {
       this.accentGlowColor = '#4DA3FF';
     } else if (index === 1) {

@@ -3,7 +3,7 @@ import BuildProfile from '../../../../build/default/generated/profile/default/Bu
 
 /**
  * Debug-only floating simulator panel (auto-hidden in release builds via BuildProfile.DEBUG).
- * Lets you simulate ambient lux, gyro sway, charging/battery, mock albums and burn-in.
+ * Lets you simulate ambient lux, gyro sway, charging/battery, glow palettes and burn-in.
  */
 @ComponentV2
 export struct DebugSimulatorPanel {
@@ -77,20 +77,20 @@ export struct DebugSimulatorPanel {
           })
       }.width('100%')
 
-      // Mock albums
+      // Glow palettes
       Row({ space: 6 }) {
-        Text('模拟专辑').fontSize(12).fontColor('#FFE7EAF1')
+        Text('光晕配色').fontSize(12).fontColor('#FFE7EAF1')
         Button('蓝').height(26).fontSize(11).onClick(() => {
-          this.store.setSimulatedAlbum(0);
+          this.store.setGlowPalette(0);
         })
         Button('橙').height(26).fontSize(11).onClick(() => {
-          this.store.setSimulatedAlbum(1);
+          this.store.setGlowPalette(1);
         })
         Button('紫').height(26).fontSize(11).onClick(() => {
-          this.store.setSimulatedAlbum(2);
+          this.store.setGlowPalette(2);
         })
-        Button('无').height(26).fontSize(11).onClick(() => {
-          this.store.setSimulatedAlbum(-1);
+        Button('默认').height(26).fontSize(11).onClick(() => {
+          this.store.setGlowPalette(-1);
         })
       }.width('100%')
 

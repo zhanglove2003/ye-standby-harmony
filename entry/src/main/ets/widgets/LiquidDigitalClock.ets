@@ -2,10 +2,11 @@
  * Liquid digital clock: large tabular numerals with soft accent glow.
  */
 import { ColorTint } from '../engine/ColorTint';
+import { ThemeStore } from '../engine/ThemeStore';
 
 @ComponentV2
 export struct LiquidDigitalClock {
-  @Param time: string = '00:00';
+  @Local store: ThemeStore = ThemeStore.get();
   @Param nightRed: boolean = false;
   @Param glowColor: string = '#4DA3FF';
   @Param idleSleeping: boolean = false;
@@ -13,7 +14,7 @@ export struct LiquidDigitalClock {
 
   build() {
     Column({ space: 4 }) {
-      Text(this.time)
+      Text(this.store.clockTime)
         .fontSize(this.compact ? 68 : 148)
         .fontWeight(FontWeight.Lighter)
         .fontColor(this.nightRed ? '#E6FF2A2A' : '#F5FFFFFF')
