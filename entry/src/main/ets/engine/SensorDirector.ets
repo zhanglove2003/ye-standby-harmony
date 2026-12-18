@@ -19,6 +19,7 @@ export class SensorDirector {
   private store: ThemeStore = ThemeStore.get();
   private ambientRegistered: boolean = false;
   private gyroRegistered: boolean = false;
+  private gyroUnavailable: boolean = false;
   private ambientTimer: number = -1;
   private pendingNight: boolean | null = null;
   private idleTimer: number = -1;
@@ -168,7 +169,7 @@ export class SensorDirector {
   }
 
   private registerGyro(): void {
-    if (this.gyroRegistered || this.store.idleSleeping) {
+    if (this.gyroRegistered || this.gyroUnavailable || this.store.idleSleeping) {
       return;
     }
     try {
@@ -183,6 +184,7 @@ export class SensorDirector {
       sensor.on(sensor.SensorId.GYROSCOPE, this.gyroCb);
       this.gyroRegistered = true;
     } catch (e) {
+      this.gyroUnavailable = true;
       hilog.warn(DOMAIN, TAG, 'gyroscope unavailable: %{public}s', JSON.stringify(e));
     }
   }

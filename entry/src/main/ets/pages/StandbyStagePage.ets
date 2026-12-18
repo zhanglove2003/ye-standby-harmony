@@ -20,13 +20,8 @@ import { BatteryWaveWidget } from '../widgets/BatteryWaveWidget';
 import { MusicGlowWidget } from '../widgets/MusicGlowWidget';
 import { PomodoroWidget } from '../widgets/PomodoroWidget';
 
-function pad2(n: number): string {
-  return n < 10 ? '0' + n : '' + n;
-}
-
 const CAPSULE_HIDE_MS = 5000;
 const AMBIENT_ANIM_DELAY_MS = 8000;
-const CLOCK_QUIET_MS = 6000;
 const SWIPE_THRESHOLD = 50;
 const WIDGET_SLOT_COUNT = 4;
 
@@ -51,9 +46,6 @@ struct StandbyStagePage {
   private sensorDirector: SensorDirector = new SensorDirector();
   private burnIn: AntiBurnInEngine = new AntiBurnInEngine();
   @Local presetOpen: boolean = false;
-  @Local stageOpacity: number = 0;
-  @Local stageScale: number = 0.97;
-  private hasAnimatedIn: boolean = false;
   private clockTimer: number = -1;
   private capsuleTimer: number = -1;
   private ambientAnimTimer: number = -1;
@@ -71,57 +63,47 @@ struct StandbyStagePage {
       this.windowMgr.applyBrightness();
       this.store.persist();
     };
-    this.tick();
+    this.store.syncClockNow();
+    this.store.syncBatterySnapshot();
+    this.store.syncPomodoro();
   }
 
   onPageShow(): void {
-    this.tick();
+    this.store.syncClockNow();
+    this.store.syncPomodoro();
     hilog.info(0x0001, 'YeStage', 'onPageShow started=%{public}s', this.started ? '1' : '0');
     if (this.started) {
       return;
     }
     this.started = true;
-    if (!this.hasAnimatedIn) {
-      this.hasAnimatedIn = true;
-      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, () => {
-        this.stageOpacity = 1;
-        this.stageScale = 1;
-      });
-      this.scheduleClock(Math.min(CLOCK_QUIET_MS, 60000 - Date.now() % 60000));
-    } else {
-      this.scheduleClock();
-    }
+    this.scheduleClock();
     const ctx = getContext(this) as common.UIAbilityContext;
     const generation = ++this.foregroundGeneration;
-    this.windowMgr.attach(ctx).then(() => {
+    this.getUIContext().postFrameCallback(new StageRendered(() => {
       if (!this.started || generation !== this.foregroundGeneration) {
         return;
       }
-      this.getUIContext().postFrameCallback(new StageRendered(() => {
-        if (!this.started || generation !== this.foregroundGeneration) {
-          return;
-        }
-        if (!this.drawnReported) {
-          this.drawnReported = true;
-          ctx.reportDrawnCompleted((err) => {
-            if (err && err.code !== 0) {
-              hilog.error(0x0001, 'YeStage', 'Draw completion failed: %{public}s', err.message);
-            }
-          });
-        }
-        this.clearAmbientAnimTimer();
-        this.ambientAnimTimer = setTimeout(() => {
-          this.ambientAnimTimer = -1;
-          if (this.started && generation === this.foregroundGeneration) {
-            this.store.ambientAnimReady = true;
+      if (!this.drawnReported) {
+        this.drawnReported = true;
+        ctx.reportDrawnCompleted((err) => {
+          if (err && err.code !== 0) {
+            hilog.error(0x0001, 'YeStage', 'Draw completion failed: %{public}s', err.message);
           }
-        }, AMBIENT_ANIM_DELAY_MS);
-        if (this.store.privacyAccepted) {
-          this.sensorDirector.start();
+        });
+      }
+      this.windowMgr.attach(ctx);
+      this.clearAmbientAnimTimer();
+      this.ambientAnimTimer = setTimeout(() => {
+        this.ambientAnimTimer = -1;
+        if (this.started && generation === this.foregroundGeneration) {
+          this.store.ambientAnimReady = true;
         }
-        this.burnIn.start();
-      }));
-    });
+      }, AMBIENT_ANIM_DELAY_MS);
+      if (this.store.privacyAccepted) {
+        this.sensorDirector.start();
+      }
+      this.burnIn.start();
+    }));
   }
 
   onPageHide(): void {
@@ -159,17 +141,16 @@ struct StandbyStagePage {
     }
   }
 
-  private scheduleClock(delay: number = 1000 - Date.now() % 1000): void {
+  private scheduleClock(): void {
+    this.stopClock();
+    const delay: number = 60000 - (Date.now() % 60000) + 50;
     this.clockTimer = setTimeout(() => {
-      this.tick();
-      this.scheduleClock();
+      this.clockTimer = -1;
+      this.store.syncClockNow();
+      if (this.started) {
+        this.scheduleClock();
+      }
     }, delay);
-  }
-
-  private tick(): void {
-    const now = new Date();
-    this.store.clockTime = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
-    this.store.clockDate = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
   }
 
   private clearCapsuleTimer(): void {
@@ -435,8 +416,6 @@ struct StandbyStagePage {
       .width('100%')
       .height('100%')
       .translate({ x: this.store.burnInOffsetX, y: this.store.burnInOffsetY })
-      .opacity(this.stageOpacity)
-      .scale({ x: this.stageScale, y: this.stageScale })
 
       if (this.store.showControlCapsule) {
         Column() {
