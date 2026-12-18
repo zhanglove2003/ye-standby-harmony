@@ -7,30 +7,44 @@ import { ThemeStore } from '../engine/ThemeStore';
  */
 @ComponentV2
 export struct MusicGlowWidget {
-  private store: ThemeStore = ThemeStore.get();
+  @Local store: ThemeStore = ThemeStore.get();
   @Param nightRed: boolean = false;
   @Param glowColor: string = '#4DA3FF';
   @Param idleSleeping: boolean = false;
   @Param compact: boolean = false;
   private timer: number = -1;
+  private canvasReady: boolean = false;
   private pulse: number = 0;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
 
   aboutToAppear(): void {
-    this.timer = setInterval(() => {
-      if (!this.store.privacyAccepted || this.store.idleSleeping) {
-        return;
-      }
-      this.pulse = (this.pulse + 0.07) % (Math.PI * 2);
-      this.draw();
-    }, 60);
+    this.syncAnimTimer();
   }
 
   aboutToDisappear(): void {
-    if (this.timer !== -1) {
+    this.canvasReady = false;
+    this.syncAnimTimer();
+  }
+
+  @Monitor('store.ambientAnimReady', 'store.privacyAccepted', 'store.idleSleeping')
+  private syncAnimTimer(): void {
+    const active = this.canvasReady && this.store.privacyAccepted && this.store.ambientAnimReady && !this.store.idleSleeping;
+    if (active && this.timer === -1) {
+      this.timer = setInterval(() => {
+        this.pulse = (this.pulse + 0.105) % (Math.PI * 2);
+        this.draw();
+      }, 90);
+    } else if (!active && this.timer !== -1) {
       clearInterval(this.timer);
       this.timer = -1;
+    }
+  }
+
+  @Monitor('store.nightRed', 'glowColor')
+  private refreshAppearance(): void {
+    if (this.canvasReady) {
+      this.draw();
     }
   }
 
@@ -108,7 +122,9 @@ export struct MusicGlowWidget {
         .width(this.compact ? 150 : 172)
         .height(this.compact ? 100 : 112)
         .onReady(() => {
+          this.canvasReady = true;
           this.draw();
+          this.syncAnimTimer();
         })
       Column({ space: 4 }) {
         Text('氛围流光')

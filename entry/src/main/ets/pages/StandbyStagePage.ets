@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
 import { FrameCallback, router } from '@kit.ArkUI';
+import BuildProfile from '../../../../build/default/generated/profile/default/BuildProfile';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from '../engine/ThemeStore';
 import { StandbyWindowManager } from '../engine/StandbyWindowManager';
@@ -24,6 +25,8 @@ function pad2(n: number): string {
 }
 
 const CAPSULE_HIDE_MS = 5000;
+const AMBIENT_ANIM_DELAY_MS = 8000;
+const CLOCK_QUIET_MS = 6000;
 const SWIPE_THRESHOLD = 50;
 const WIDGET_SLOT_COUNT = 4;
 
@@ -48,8 +51,12 @@ struct StandbyStagePage {
   private sensorDirector: SensorDirector = new SensorDirector();
   private burnIn: AntiBurnInEngine = new AntiBurnInEngine();
   @Local presetOpen: boolean = false;
+  @Local stageOpacity: number = 0;
+  @Local stageScale: number = 0.97;
+  private hasAnimatedIn: boolean = false;
   private clockTimer: number = -1;
   private capsuleTimer: number = -1;
+  private ambientAnimTimer: number = -1;
   private foregroundGeneration: number = 0;
   private drawnReported: boolean = false;
   private started: boolean = false;
@@ -74,7 +81,16 @@ struct StandbyStagePage {
       return;
     }
     this.started = true;
-    this.scheduleClock();
+    if (!this.hasAnimatedIn) {
+      this.hasAnimatedIn = true;
+      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, () => {
+        this.stageOpacity = 1;
+        this.stageScale = 1;
+      });
+      this.scheduleClock(Math.min(CLOCK_QUIET_MS, 60000 - Date.now() % 60000));
+    } else {
+      this.scheduleClock();
+    }
     const ctx = getContext(this) as common.UIAbilityContext;
     const generation = ++this.foregroundGeneration;
     this.windowMgr.attach(ctx).then(() => {
@@ -93,6 +109,13 @@ struct StandbyStagePage {
             }
           });
         }
+        this.clearAmbientAnimTimer();
+        this.ambientAnimTimer = setTimeout(() => {
+          this.ambientAnimTimer = -1;
+          if (this.started && generation === this.foregroundGeneration) {
+            this.store.ambientAnimReady = true;
+          }
+        }, AMBIENT_ANIM_DELAY_MS);
         if (this.store.privacyAccepted) {
           this.sensorDirector.start();
         }
@@ -104,6 +127,7 @@ struct StandbyStagePage {
   onPageHide(): void {
     hilog.info(0x0001, 'YeStage', 'onPageHide');
     this.started = false;
+    this.clearAmbientAnimTimer();
     this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
@@ -113,10 +137,19 @@ struct StandbyStagePage {
 
   aboutToDisappear(): void {
     this.started = false;
+    this.clearAmbientAnimTimer();
     this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
+  }
+
+  private clearAmbientAnimTimer(): void {
+    this.store.ambientAnimReady = false;
+    if (this.ambientAnimTimer !== -1) {
+      clearTimeout(this.ambientAnimTimer);
+      this.ambientAnimTimer = -1;
+    }
   }
 
   private stopClock(): void {
@@ -126,11 +159,11 @@ struct StandbyStagePage {
     }
   }
 
-  private scheduleClock(): void {
+  private scheduleClock(delay: number = 1000 - Date.now() % 1000): void {
     this.clockTimer = setTimeout(() => {
       this.tick();
       this.scheduleClock();
-    }, 1000 - Date.now() % 1000);
+    }, delay);
   }
 
   private tick(): void {
@@ -402,51 +435,55 @@ struct StandbyStagePage {
       .width('100%')
       .height('100%')
       .translate({ x: this.store.burnInOffsetX, y: this.store.burnInOffsetY })
+      .opacity(this.stageOpacity)
+      .scale({ x: this.stageScale, y: this.stageScale })
 
-      // Control capsule (bottom center)
-      Column() {
-        ControlCapsule({
-          visible: this.store.showControlCapsule,
-          onOpenPreset: () => {
-            this.store.showControlCapsule = false;
-            this.clearCapsuleTimer();
-            this.presetOpen = true;
+      if (this.store.showControlCapsule) {
+        Column() {
+          ControlCapsule({
+            visible: true,
+            onOpenPreset: () => {
+              this.store.showControlCapsule = false;
+              this.clearCapsuleTimer();
+              this.presetOpen = true;
+            },
+            onOpenGuide: () => {
+              this.store.showControlCapsule = false;
+              this.clearCapsuleTimer();
+              router.pushUrl({ url: 'pages/SetupGuidePage' });
+            },
+            onBrightnessChange: () => {
+              this.windowMgr.applyBrightness();
+            },
+            onActivity: () => {
+              this.resetCapsuleTimer();
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .padding({ bottom: 12 })
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      if (BuildProfile.DEBUG) {
+        DebugSimulatorPanel({
+          onLuxChange: (lux: number) => {
+            this.sensorDirector.feedSimulatedLux(lux);
           },
-          onOpenGuide: () => {
-            this.store.showControlCapsule = false;
-            this.clearCapsuleTimer();
-            router.pushUrl({ url: 'pages/SetupGuidePage' });
+          onGyroSwayChange: (on: boolean) => {
+            this.sensorDirector.setGyroSway(on);
           },
-          onBrightnessChange: () => {
-            this.windowMgr.applyBrightness();
+          onBurnInTrigger: () => {
+            this.burnIn.triggerNow();
           },
-          onActivity: () => {
-            this.resetCapsuleTimer();
+          onChargingChange: (charging: boolean) => {
+            this.windowMgr.handleChargingChange(charging);
           }
         })
       }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.End)
-      .alignItems(HorizontalAlign.Center)
-      .padding({ bottom: 12 })
-      .hitTestBehavior(HitTestMode.Transparent)
-
-      // Debug-only simulator
-      DebugSimulatorPanel({
-        onLuxChange: (lux: number) => {
-          this.sensorDirector.feedSimulatedLux(lux);
-        },
-        onGyroSwayChange: (on: boolean) => {
-          this.sensorDirector.setGyroSway(on);
-        },
-        onBurnInTrigger: () => {
-          this.burnIn.triggerNow();
-        },
-        onChargingChange: (charging: boolean) => {
-          this.windowMgr.handleChargingChange(charging);
-        }
-      })
 
       // Preset drawer overlay
       if (this.presetOpen) {

@@ -7,30 +7,48 @@ import { ThemeStore } from '../engine/ThemeStore';
  */
 @ComponentV2
 export struct BatteryWaveWidget {
-  private store: ThemeStore = ThemeStore.get();
+  @Local store: ThemeStore = ThemeStore.get();
   @Param nightRed: boolean = false;
   @Param glowColor: string = '#4DA3FF';
   @Param idleSleeping: boolean = false;
   @Param compact: boolean = false;
   private timer: number = -1;
+  private canvasReady: boolean = false;
+  private cap: Path2D = new Path2D();
+  private shell: Path2D = new Path2D();
+  private interior: Path2D = new Path2D();
   private phase: number = 0;
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
 
   aboutToAppear(): void {
-    this.timer = setInterval(() => {
-      if (!this.store.privacyAccepted || this.store.idleSleeping) {
-        return;
-      }
-      this.phase = (this.phase + 0.05) % 1;
-      this.draw();
-    }, 50);
+    this.syncAnimTimer();
   }
 
   aboutToDisappear(): void {
-    if (this.timer !== -1) {
+    this.canvasReady = false;
+    this.syncAnimTimer();
+  }
+
+  @Monitor('store.ambientAnimReady', 'store.privacyAccepted', 'store.idleSleeping', 'store.batteryLevel')
+  private syncAnimTimer(): void {
+    const active = this.canvasReady && this.store.privacyAccepted && this.store.ambientAnimReady &&
+      !this.store.idleSleeping && this.store.batteryLevel >= 0;
+    if (active && this.timer === -1) {
+      this.timer = setInterval(() => {
+        this.phase = (this.phase + 0.08) % 1;
+        this.draw();
+      }, 80);
+    } else if (!active && this.timer !== -1) {
       clearInterval(this.timer);
       this.timer = -1;
+    }
+  }
+
+  @Monitor('store.batteryLevel', 'store.isCharging', 'store.nightRed', 'glowColor')
+  private refreshAppearance(): void {
+    if (this.canvasReady) {
+      this.draw();
     }
   }
 
@@ -41,18 +59,17 @@ export struct BatteryWaveWidget {
     return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
   }
 
-  private roundRectPath(x: number, y: number, w: number, h: number, r: number): void {
-    this.ctx.beginPath();
-    this.ctx.moveTo(x + r, y);
-    this.ctx.lineTo(x + w - r, y);
-    this.ctx.arcTo(x + w, y, x + w, y + r, r);
-    this.ctx.lineTo(x + w, y + h - r);
-    this.ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
-    this.ctx.lineTo(x + r, y + h);
-    this.ctx.arcTo(x, y + h, x, y + h - r, r);
-    this.ctx.lineTo(x, y + r);
-    this.ctx.arcTo(x, y, x + r, y, r);
-    this.ctx.closePath();
+  private roundRectPath(left: number, top: number, width: number, height: number, radius: number): Path2D {
+    const path = new Path2D();
+    const right = left + width;
+    const bottom = top + height;
+    path.moveTo(left + radius, top);
+    path.arcTo(right, top, right, bottom, radius);
+    path.arcTo(right, bottom, left, bottom, radius);
+    path.arcTo(left, bottom, left, top, radius);
+    path.arcTo(left, top, right, top, radius);
+    path.closePath();
+    return path;
   }
 
   private draw(): void {
@@ -67,63 +84,43 @@ export struct BatteryWaveWidget {
       return;
     }
     const level: number = this.store.batteryLevel / 100;
-    const shellX: number = 8;
-    const shellY: number = 22;
-    const shellW: number = 64;
-    const shellH: number = h - 30;
-    const shellR: number = 12;
 
     // Battery cap
     this.ctx.fillStyle = night ? 'rgba(255,42,42,0.8)' : 'rgba(255,255,255,0.55)';
-    this.roundRectPath(shellX + shellW / 2 - 11, 6, 22, 12, 4);
-    this.ctx.fill();
+    this.ctx.fill(this.cap);
 
     // Inner fill with moving wave surface
-    const inset: number = 5;
-    const innerX: number = shellX + inset;
-    const innerY: number = shellY + inset;
-    const innerW: number = shellW - inset * 2;
-    const innerH: number = shellH - inset * 2;
+    const innerX: number = 13;
+    const innerY: number = 27;
+    const innerW: number = 54;
+    const innerH: number = h - 40;
     const fillH: number = innerH * level;
     const surfaceY: number = innerY + innerH - fillH;
     const amp: number = this.store.isCharging ? 4 : 2;
     this.ctx.save();
-    this.roundRectPath(innerX, innerY, innerW, innerH, shellR - inset);
-    this.ctx.clip();
+    this.ctx.clip(this.interior);
     this.ctx.beginPath();
-    this.ctx.moveTo(innerX, surfaceY);
-    for (let i = 0; i <= 20; i++) {
-      const px: number = innerX + (innerW * i) / 20;
-      const py: number = surfaceY + Math.sin((i / 20) * Math.PI * 2 + this.phase * Math.PI * 2) * amp;
-      this.ctx.lineTo(px, py);
+    const angle = this.phase * Math.PI * 2;
+    this.ctx.moveTo(innerX, surfaceY + Math.sin(angle) * amp);
+    for (let segment = 1; segment <= 6; segment++) {
+      const fraction = segment / 6;
+      this.ctx.lineTo(innerX + innerW * fraction, surfaceY + Math.sin(angle + fraction * Math.PI * 2) * amp);
     }
+    const fillColor: string = night ? '#FF2A2A' : this.glowColor;
+    this.ctx.strokeStyle = this.rgba(fillColor, 0.9);
+    this.ctx.lineWidth = 2;
+    this.ctx.stroke();
     this.ctx.lineTo(innerX + innerW, innerY + innerH);
     this.ctx.lineTo(innerX, innerY + innerH);
     this.ctx.closePath();
-    const fillColor: string = night ? '#FF2A2A' : this.glowColor;
     this.ctx.fillStyle = this.rgba(fillColor, 0.55);
     this.ctx.fill();
-    // Wave highlight line
-    this.ctx.strokeStyle = this.rgba(fillColor, 0.9);
-    this.ctx.lineWidth = 2;
-    this.ctx.beginPath();
-    for (let i = 0; i <= 20; i++) {
-      const px: number = innerX + (innerW * i) / 20;
-      const py: number = surfaceY + Math.sin((i / 20) * Math.PI * 2 + this.phase * Math.PI * 2) * amp;
-      if (i === 0) {
-        this.ctx.moveTo(px, py);
-      } else {
-        this.ctx.lineTo(px, py);
-      }
-    }
-    this.ctx.stroke();
     this.ctx.restore();
 
     // Shell stroke
     this.ctx.strokeStyle = night ? 'rgba(255,42,42,0.8)' : 'rgba(255,255,255,0.4)';
     this.ctx.lineWidth = 2;
-    this.roundRectPath(shellX, shellY, shellW, shellH, shellR);
-    this.ctx.stroke();
+    this.ctx.stroke(this.shell);
   }
 
   build() {
@@ -132,7 +129,12 @@ export struct BatteryWaveWidget {
         .width(80)
         .height(this.compact ? 112 : 150)
         .onReady(() => {
+          this.cap = this.roundRectPath(29, 6, 22, 12, 4);
+          this.shell = this.roundRectPath(8, 22, 64, this.ctx.height - 30, 12);
+          this.interior = this.roundRectPath(13, 27, 54, this.ctx.height - 40, 7);
+          this.canvasReady = true;
           this.draw();
+          this.syncAnimTimer();
         })
 
       Column({ space: 6 }) {

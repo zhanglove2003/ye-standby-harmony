@@ -29,6 +29,7 @@ export class ThemeStore {
   @Trace guardEnabled: boolean = true;
   @Trace antiTouchLock: boolean = false;
   @Trace idleSleeping: boolean = false;
+  @Trace ambientAnimReady: boolean = false;
   @Trace privacyAccepted: boolean = false;
   @Trace showControlCapsule: boolean = false;
   @Trace debugPanelVisible: boolean = false;
