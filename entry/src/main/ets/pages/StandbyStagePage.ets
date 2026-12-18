@@ -1,5 +1,6 @@
 import { common } from '@kit.AbilityKit';
-import { router } from '@kit.ArkUI';
+import { FrameCallback, router } from '@kit.ArkUI';
+import BuildProfile from '../../../../build/default/generated/profile/default/BuildProfile';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from '../engine/ThemeStore';
 import { StandbyWindowManager } from '../engine/StandbyWindowManager';
@@ -24,8 +25,23 @@ function pad2(n: number): string {
 }
 
 const CAPSULE_HIDE_MS = 5000;
+const AMBIENT_ANIM_DELAY_MS = 8000;
+const CLOCK_QUIET_MS = 6000;
 const SWIPE_THRESHOLD = 50;
 const WIDGET_SLOT_COUNT = 4;
+
+class StageRendered extends FrameCallback {
+  private readonly ready: () => void;
+
+  constructor(ready: () => void) {
+    super();
+    this.ready = ready;
+  }
+
+  onIdle(timeLeftInNano: number): void {
+    this.ready();
+  }
+}
 
 @Entry
 @ComponentV2
@@ -34,13 +50,15 @@ struct StandbyStagePage {
   private windowMgr: StandbyWindowManager = new StandbyWindowManager();
   private sensorDirector: SensorDirector = new SensorDirector();
   private burnIn: AntiBurnInEngine = new AntiBurnInEngine();
-  @Local timeText: string = '00:00:00';
-  @Local hhmmText: string = '00:00';
-  @Local dateText: string = '';
   @Local presetOpen: boolean = false;
-  @Local storeReady: boolean = false;
+  @Local stageOpacity: number = 0;
+  @Local stageScale: number = 0.97;
+  private hasAnimatedIn: boolean = false;
   private clockTimer: number = -1;
   private capsuleTimer: number = -1;
+  private ambientAnimTimer: number = -1;
+  private foregroundGeneration: number = 0;
+  private drawnReported: boolean = false;
   private started: boolean = false;
   private touchStartX: number = 0;
   private touchStartY: number = 0;
@@ -54,34 +72,63 @@ struct StandbyStagePage {
       this.store.persist();
     };
     this.tick();
-    this.clockTimer = setInterval(() => {
-      this.tick();
-    }, 1000);
   }
 
   onPageShow(): void {
+    this.tick();
     hilog.info(0x0001, 'YeStage', 'onPageShow started=%{public}s', this.started ? '1' : '0');
     if (this.started) {
       return;
     }
     this.started = true;
-    const ctx = getContext(this) as common.UIAbilityContext;
-    if (this.storeReady) {
-      this.windowMgr.attach(ctx);
-    } else {
-      this.store.init(ctx).then(() => {
-        hilog.info(0x0001, 'YeStage', 'store init done, attaching window');
-        this.storeReady = true;
-        this.windowMgr.attach(ctx);
+    if (!this.hasAnimatedIn) {
+      this.hasAnimatedIn = true;
+      this.getUIContext().animateTo({ duration: 240, curve: Curve.EaseOut }, () => {
+        this.stageOpacity = 1;
+        this.stageScale = 1;
       });
+      this.scheduleClock(Math.min(CLOCK_QUIET_MS, 60000 - Date.now() % 60000));
+    } else {
+      this.scheduleClock();
     }
-    this.sensorDirector.start();
-    this.burnIn.start();
+    const ctx = getContext(this) as common.UIAbilityContext;
+    const generation = ++this.foregroundGeneration;
+    this.windowMgr.attach(ctx).then(() => {
+      if (!this.started || generation !== this.foregroundGeneration) {
+        return;
+      }
+      this.getUIContext().postFrameCallback(new StageRendered(() => {
+        if (!this.started || generation !== this.foregroundGeneration) {
+          return;
+        }
+        if (!this.drawnReported) {
+          this.drawnReported = true;
+          ctx.reportDrawnCompleted((err) => {
+            if (err && err.code !== 0) {
+              hilog.error(0x0001, 'YeStage', 'Draw completion failed: %{public}s', err.message);
+            }
+          });
+        }
+        this.clearAmbientAnimTimer();
+        this.ambientAnimTimer = setTimeout(() => {
+          this.ambientAnimTimer = -1;
+          if (this.started && generation === this.foregroundGeneration) {
+            this.store.ambientAnimReady = true;
+          }
+        }, AMBIENT_ANIM_DELAY_MS);
+        if (this.store.privacyAccepted) {
+          this.sensorDirector.start();
+        }
+        this.burnIn.start();
+      }));
+    });
   }
 
   onPageHide(): void {
     hilog.info(0x0001, 'YeStage', 'onPageHide');
     this.started = false;
+    this.clearAmbientAnimTimer();
+    this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
@@ -89,20 +136,40 @@ struct StandbyStagePage {
   }
 
   aboutToDisappear(): void {
-    if (this.clockTimer !== -1) {
-      clearInterval(this.clockTimer);
-      this.clockTimer = -1;
-    }
+    this.started = false;
+    this.clearAmbientAnimTimer();
+    this.stopClock();
     this.clearCapsuleTimer();
     this.sensorDirector.stop();
     this.burnIn.stop();
   }
 
+  private clearAmbientAnimTimer(): void {
+    this.store.ambientAnimReady = false;
+    if (this.ambientAnimTimer !== -1) {
+      clearTimeout(this.ambientAnimTimer);
+      this.ambientAnimTimer = -1;
+    }
+  }
+
+  private stopClock(): void {
+    if (this.clockTimer !== -1) {
+      clearTimeout(this.clockTimer);
+      this.clockTimer = -1;
+    }
+  }
+
+  private scheduleClock(delay: number = 1000 - Date.now() % 1000): void {
+    this.clockTimer = setTimeout(() => {
+      this.tick();
+      this.scheduleClock();
+    }, delay);
+  }
+
   private tick(): void {
     const now = new Date();
-    this.timeText = pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ':' + pad2(now.getSeconds());
-    this.hhmmText = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
-    this.dateText = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
+    this.store.clockTime = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    this.store.clockDate = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate());
   }
 
   private clearCapsuleTimer(): void {
@@ -124,10 +191,10 @@ struct StandbyStagePage {
   }
 
   private toggleCapsule(): void {
-    hilog.info(0x0001, 'YeStage', 'toggleCapsule lock=%{public}s ready=%{public}s privacy=%{public}s show=%{public}s',
-      this.store.antiTouchLock ? '1' : '0', this.storeReady ? '1' : '0',
+    hilog.info(0x0001, 'YeStage', 'toggleCapsule lock=%{public}s privacy=%{public}s show=%{public}s',
+      this.store.antiTouchLock ? '1' : '0',
       this.store.privacyAccepted ? '1' : '0', this.store.showControlCapsule ? '1' : '0');
-    if (this.store.antiTouchLock || !this.storeReady || !this.store.privacyAccepted) {
+    if (this.store.antiTouchLock || !this.store.privacyAccepted) {
       return;
     }
     if (this.store.showControlCapsule) {
@@ -140,6 +207,9 @@ struct StandbyStagePage {
   }
 
   private onStageTouchDown(x: number, y: number): void {
+    if (!this.store.privacyAccepted) {
+      return;
+    }
     this.touchStartX = x;
     this.touchStartY = y;
     this.touchLastX = x;
@@ -151,7 +221,7 @@ struct StandbyStagePage {
   }
 
   private onStageTouchUp(): void {
-    if (!this.storeReady || !this.store.privacyAccepted) {
+    if (!this.store.privacyAccepted) {
       return;
     }
     if (this.store.antiTouchLock || this.store.showControlCapsule || this.store.debugPanelVisible || this.presetOpen) {
@@ -177,7 +247,7 @@ struct StandbyStagePage {
   @Builder
   statusBar() {
     Row({ space: 10 }) {
-      Text(this.store.isCharging ? '⚡ ' + Math.round(this.store.batteryLevel) + '%' : '🔋 ' + Math.round(this.store.batteryLevel) + '%')
+      Text(this.store.chargeLabel + ' ' + (this.store.batteryLevel < 0 ? '--%' : this.store.batteryLevel + '%'))
         .fontSize(12)
         .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
         .fontFeature('"tnum" 1')
@@ -194,21 +264,18 @@ struct StandbyStagePage {
   clockView(compact: boolean) {
     if (PresetRegistry.get(this.store.presetId).clockStyle === 'flip') {
       FlipRetroClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         compact: compact
       })
     } else if (PresetRegistry.get(this.store.presetId).clockStyle === 'oled') {
       MinimalOledClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         compact: compact
       })
     } else {
       LiquidDigitalClock({
-        time: this.hhmmText,
         nightRed: this.store.nightRed,
         glowColor: this.store.accentGlowColor,
         idleSleeping: this.store.idleSleeping,
@@ -255,7 +322,7 @@ struct StandbyStagePage {
         }) {
           Column({ space: 6 }) {
             this.clockView(true)
-            Text(this.dateText)
+            Text(this.store.clockDate)
               .fontSize(14)
               .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
               .fontFeature('"tnum" 1')
@@ -316,7 +383,7 @@ struct StandbyStagePage {
   giantStage() {
     Column({ space: 10 }) {
       this.clockView(false)
-      Text(this.dateText)
+      Text(this.store.clockDate)
         .fontSize(16)
         .fontColor(this.store.nightRed ? '#80FF3B30' : '#99FFFFFF')
         .fontFeature('"tnum" 1')
@@ -368,51 +435,55 @@ struct StandbyStagePage {
       .width('100%')
       .height('100%')
       .translate({ x: this.store.burnInOffsetX, y: this.store.burnInOffsetY })
+      .opacity(this.stageOpacity)
+      .scale({ x: this.stageScale, y: this.stageScale })
 
-      // Control capsule (bottom center)
-      Column() {
-        ControlCapsule({
-          visible: this.store.showControlCapsule,
-          onOpenPreset: () => {
-            this.store.showControlCapsule = false;
-            this.clearCapsuleTimer();
-            this.presetOpen = true;
+      if (this.store.showControlCapsule) {
+        Column() {
+          ControlCapsule({
+            visible: true,
+            onOpenPreset: () => {
+              this.store.showControlCapsule = false;
+              this.clearCapsuleTimer();
+              this.presetOpen = true;
+            },
+            onOpenGuide: () => {
+              this.store.showControlCapsule = false;
+              this.clearCapsuleTimer();
+              router.pushUrl({ url: 'pages/SetupGuidePage' });
+            },
+            onBrightnessChange: () => {
+              this.windowMgr.applyBrightness();
+            },
+            onActivity: () => {
+              this.resetCapsuleTimer();
+            }
+          })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .padding({ bottom: 12 })
+        .hitTestBehavior(HitTestMode.Transparent)
+      }
+
+      if (BuildProfile.DEBUG) {
+        DebugSimulatorPanel({
+          onLuxChange: (lux: number) => {
+            this.sensorDirector.feedSimulatedLux(lux);
           },
-          onOpenGuide: () => {
-            this.store.showControlCapsule = false;
-            this.clearCapsuleTimer();
-            router.pushUrl({ url: 'pages/SetupGuidePage' });
+          onGyroSwayChange: (on: boolean) => {
+            this.sensorDirector.setGyroSway(on);
           },
-          onBrightnessChange: () => {
-            this.windowMgr.applyBrightness();
+          onBurnInTrigger: () => {
+            this.burnIn.triggerNow();
           },
-          onActivity: () => {
-            this.resetCapsuleTimer();
+          onChargingChange: (charging: boolean) => {
+            this.windowMgr.handleChargingChange(charging);
           }
         })
       }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.End)
-      .alignItems(HorizontalAlign.Center)
-      .padding({ bottom: 12 })
-      .hitTestBehavior(HitTestMode.Transparent)
-
-      // Debug-only simulator
-      DebugSimulatorPanel({
-        onLuxChange: (lux: number) => {
-          this.sensorDirector.feedSimulatedLux(lux);
-        },
-        onGyroSwayChange: (on: boolean) => {
-          this.sensorDirector.setGyroSway(on);
-        },
-        onBurnInTrigger: () => {
-          this.burnIn.triggerNow();
-        },
-        onChargingChange: (charging: boolean) => {
-          this.windowMgr.handleChargingChange(charging);
-        }
-      })
 
       // Preset drawer overlay
       if (this.presetOpen) {
@@ -435,12 +506,13 @@ struct StandbyStagePage {
       }
 
       // First-launch privacy dialog
-      if (this.storeReady && !this.store.privacyAccepted) {
+      if (!this.store.privacyAccepted) {
         Column() {
           PrivacyDialog({
             visible: true,
             onAccept: () => {
               this.store.privacyAccepted = true;
+              this.sensorDirector.start();
               this.store.persist();
             },
             onGuide: () => {
