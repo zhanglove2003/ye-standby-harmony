@@ -20,9 +20,12 @@ export default class EntryAbility extends UIAbility {
       ThemeStore.get().deepLinkOpened = true;
       hilog.info(DOMAIN, TAG, 'Deep link opened: %{public}s', want.uri);
     }
-    // Start reading persisted settings immediately so it overlaps with window
-    // creation; the first frame then paints final state instead of defaults.
-    this.storeInit = ThemeStore.get().init(this.context);
+    // Seed wall-clock time & battery state synchronously before first build, and
+    // start reading persisted settings so it overlaps with window creation.
+    const store = ThemeStore.get();
+    store.syncClockNow();
+    store.syncBatterySnapshot();
+    this.storeInit = store.init(this.context);
     hilog.info(DOMAIN, TAG, 'Ability onCreate');
   }
 
@@ -32,8 +35,19 @@ export default class EntryAbility extends UIAbility {
 
   async onWindowStageCreate(windowStage: window.WindowStage): Promise<void> {
     hilog.info(DOMAIN, TAG, 'Ability onWindowStageCreate');
-    const mainWindow: window.Window = windowStage.getMainWindowSync();
-    await Promise.all([mainWindow.setWindowLayoutFullScreen(true), this.storeInit]);
+    try {
+      const mainWindow: window.Window = windowStage.getMainWindowSync();
+      // Configure fullscreen and hide system bars before loadContent so the
+      // initial frame renders in final immersive layout without post-launch relayout.
+      await Promise.all([
+        mainWindow.setWindowLayoutFullScreen(true),
+        mainWindow.setWindowSystemBarEnable([]),
+        this.storeInit
+      ]);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'Window init warning: %{public}s', JSON.stringify(err));
+      await this.storeInit;
+    }
     windowStage.loadContent('pages/StandbyStagePage', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load content: %{public}s', JSON.stringify(err));
@@ -49,6 +63,9 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, 'Ability onForeground');
+    const store = ThemeStore.get();
+    store.syncClockNow();
+    store.syncPomodoro();
   }
 
   onBackground(): void {

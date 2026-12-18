@@ -1,6 +1,6 @@
 import { window } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
-import { batteryInfo, BusinessError, commonEventManager } from '@kit.BasicServicesKit';
+import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ThemeStore } from './ThemeStore';
 
@@ -25,25 +25,37 @@ export class StandbyWindowManager {
     this.context = context;
     this.syncBattery(false);
     this.subscribeBatteryAndCharging();
-    this.win = await window.getLastWindow(context);
-    await this.win.setWindowKeepScreenOn(true);
-    await this.win.setWindowSystemBarEnable([]);
-    await this.applyBrightness();
+    try {
+      this.win = await window.getLastWindow(context);
+      await this.win.setWindowKeepScreenOn(true);
+      await this.win.setWindowSystemBarEnable([]);
+      await this.applyBrightness();
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'attach window failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   async applyBrightness(): Promise<void> {
     if (this.win === null) {
       return;
     }
-    const target: number = this.store.nightRed ? 0.08 : this.store.windowBrightness;
-    await this.win.setWindowBrightness(target);
+    try {
+      const target: number = this.store.nightRed ? 0.08 : this.store.windowBrightness;
+      await this.win.setWindowBrightness(target);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'applyBrightness failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   async setKeepScreenOn(on: boolean): Promise<void> {
     if (this.win === null) {
       return;
     }
-    await this.win.setWindowKeepScreenOn(on);
+    try {
+      await this.win.setWindowKeepScreenOn(on);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'setKeepScreenOn failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   private async subscribeBatteryAndCharging(): Promise<void> {
@@ -56,23 +68,27 @@ export class StandbyWindowManager {
       commonEventManager.Support.COMMON_EVENT_DISCHARGING
     ];
     const generation = this.batteryGeneration;
-    const subscriber = await commonEventManager.createSubscriber({ events: events });
-    if (generation !== this.batteryGeneration) {
-      return;
+    try {
+      const subscriber = await commonEventManager.createSubscriber({ events: events });
+      if (generation !== this.batteryGeneration) {
+        return;
+      }
+      this.subscriber = subscriber;
+      commonEventManager.subscribe(subscriber,
+        (err: BusinessError, data: commonEventManager.CommonEventData) => {
+          if (generation !== this.batteryGeneration) {
+            return;
+          }
+          if (err) {
+            hilog.warn(DOMAIN, TAG, 'battery event error: %{public}s', JSON.stringify(err));
+            return;
+          }
+          this.syncBattery(true);
+        });
+      this.syncBattery(true);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'subscribeBatteryAndCharging failed: %{public}s', JSON.stringify(err));
     }
-    this.subscriber = subscriber;
-    commonEventManager.subscribe(subscriber,
-      (err: BusinessError, data: commonEventManager.CommonEventData) => {
-        if (generation !== this.batteryGeneration) {
-          return;
-        }
-        if (err) {
-          hilog.warn(DOMAIN, TAG, 'battery event error: %{public}s', JSON.stringify(err));
-          return;
-        }
-        this.syncBattery(true);
-      });
-    this.syncBattery(true);
   }
 
   /**
@@ -81,24 +97,19 @@ export class StandbyWindowManager {
    * (plugging cancels the unplug countdown, unplugging starts it).
    */
   private syncBattery(applySideEffects: boolean): void {
-    const soc: number = batteryInfo.batterySOC;
-    this.store.batteryLevel = soc >= 0 && soc <= 100 ? soc : -1;
-    const status: batteryInfo.BatteryChargeState = batteryInfo.chargingStatus;
-    if (status === batteryInfo.BatteryChargeState.NONE) {
-      this.store.chargeLabel = '状态未知';
+    const prevCharging: boolean = this.store.isCharging;
+    this.store.syncBatterySnapshot();
+    if (this.store.chargeLabel === '状态未知') {
       this.cancelUnplugTimer();
-      this.store.isCharging = false;
       return;
     }
-    const charging: boolean = status === batteryInfo.BatteryChargeState.ENABLE ||
-      status === batteryInfo.BatteryChargeState.FULL;
-    if (applySideEffects && charging !== this.store.isCharging) {
-      this.handleChargingChange(charging);
-    } else {
-      this.store.isCharging = charging;
+    if (applySideEffects && this.store.isCharging !== prevCharging) {
+      const snapshotLabel: string = this.store.chargeLabel;
+      this.handleChargingChange(this.store.isCharging);
+      if (snapshotLabel === '已充满') {
+        this.store.chargeLabel = snapshotLabel;
+      }
     }
-    this.store.chargeLabel = status === batteryInfo.BatteryChargeState.FULL ? '已充满' :
-      (charging ? '充电中' : '未充电');
   }
 
   /**
@@ -133,15 +144,23 @@ export class StandbyWindowManager {
     if (this.win === null) {
       return;
     }
-    await this.win.setWindowKeepScreenOn(true);
-    await this.applyBrightness();
+    try {
+      await this.win.setWindowKeepScreenOn(true);
+      await this.applyBrightness();
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'restoreStandbyWindow failed: %{public}s', JSON.stringify(err));
+    }
   }
 
   private async exitStandbyOnUnplug(): Promise<void> {
     hilog.info(DOMAIN, TAG, 'Unplugged for 10s: exiting standby and restoring system defaults');
     await this.detach();
     if (this.context !== null) {
-      this.context.terminateSelf();
+      try {
+        this.context.terminateSelf();
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'terminateSelf failed: %{public}s', JSON.stringify(err));
+      }
     }
   }
 
@@ -151,14 +170,22 @@ export class StandbyWindowManager {
     hilog.info(DOMAIN, TAG, 'detach: restoring system defaults');
     this.cancelUnplugTimer();
     if (this.subscriber !== null) {
-      commonEventManager.unsubscribe(this.subscriber);
+      try {
+        commonEventManager.unsubscribe(this.subscriber);
+      } catch (err) {
+        hilog.warn(DOMAIN, TAG, 'unsubscribe failed: %{public}s', JSON.stringify(err));
+      }
       this.subscriber = null;
     }
     if (this.win === null) {
       return;
     }
-    await this.win.setWindowKeepScreenOn(false);
-    await this.win.setWindowBrightness(-1);
-    await this.win.setWindowSystemBarEnable(['status', 'navigation']);
+    try {
+      await this.win.setWindowKeepScreenOn(false);
+      await this.win.setWindowBrightness(-1);
+      await this.win.setWindowSystemBarEnable(['status', 'navigation']);
+    } catch (err) {
+      hilog.warn(DOMAIN, TAG, 'detach window restore failed: %{public}s', JSON.stringify(err));
+    }
   }
 }

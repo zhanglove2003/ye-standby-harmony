@@ -20,9 +20,10 @@ export struct PomodoroWidget {
   private timer: number = -1;
 
   aboutToAppear(): void {
+    this.tick();
     this.timer = setInterval(() => {
       this.tick();
-    }, 1000);
+    }, 500);
   }
 
   aboutToDisappear(): void {
@@ -33,17 +34,8 @@ export struct PomodoroWidget {
   }
 
   private tick(): void {
-    if (!this.store.pomodoroRunning || this.store.idleSleeping) {
-      return;
-    }
-    if (this.store.pomodoroSeconds > 0) {
-      this.store.pomodoroSeconds -= 1;
-    }
-    if (this.store.pomodoroSeconds <= 0) {
-      this.store.pomodoroRunning = false;
+    if (this.store.syncPomodoro()) {
       this.finished = true;
-      this.store.pomodoroMode = this.store.pomodoroMode === 'focus' ? 'break' : 'focus';
-      this.store.pomodoroSeconds = this.store.pomodoroMode === 'focus' ? FOCUS_SECONDS : BREAK_SECONDS;
     }
   }
 
@@ -87,16 +79,18 @@ export struct PomodoroWidget {
             .fontSize(12)
             .onClick(() => {
               this.finished = false;
-              this.store.pomodoroRunning = !this.store.pomodoroRunning;
+              if (this.store.pomodoroRunning) {
+                this.store.pausePomodoro();
+              } else {
+                this.store.startOrResumePomodoro();
+              }
             })
           Button('重置')
             .height(32)
             .fontSize(12)
             .backgroundColor('#26FFFFFF')
             .onClick(() => {
-              this.store.pomodoroRunning = false;
-              this.store.pomodoroMode = 'focus';
-              this.store.pomodoroSeconds = FOCUS_SECONDS;
+              this.store.resetPomodoro();
               this.finished = false;
             })
         }

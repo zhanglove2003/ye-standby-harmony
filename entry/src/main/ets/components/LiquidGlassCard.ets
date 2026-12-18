@@ -33,7 +33,6 @@ export struct LiquidGlassCard {
             radius: '55%',
             colors: [[ColorTint.withAlpha(this.glowColor, '33'), 0.0], ['#00000000', 1.0]]
           })
-          .blur(32)
       }
 
       // Glass body
